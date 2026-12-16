@@ -1,0 +1,26 @@
+# uat: inputs for the GKO generator (non-secret). REPLACE: every empty value is unknown to the platform docs and must be
+# filled before the pipeline runs; the generator refuses to emit with an empty value.
+environment: uat
+upstreamNamespace: tms-uat          # where the TMS services run; upstream = http://<service>.<ns>.svc.cluster.local:80
+namespace: ""                   # namespace GKO watches for these resources
+contextName: tms-uat-apim
+managementContext:
+  baseUrl: ""                   # APIM management API URL
+  environmentId: ""
+  organizationId: ""
+  vaultKey: tms-apim-gko-token  # OCI Vault entry uat-<vaultKey>: bearer token of the APIM service account for GKO
+amResourceName: tms-am-introspection
+am:
+  serverUrl: ""                 # Gravitee AM URL
+  securityDomain: ""
+  version: ""                   # oauth2-am-resource version, e.g. V3_X / V4_X; match the AM release
+  vaultKey: tms-am-introspection  # OCI Vault entries uat-<vaultKey>-client-id and -client-secret
+externalSecrets:
+  apiVersion: ""                # served ESO version (oke/README.md)
+  store: oci-vault
+  storeKind: ""
+bffClientId: ""                 # tms-web BFF client id in Gravitee AM
+rateLimit:                      # per subscription (caller) per API; not set in any SERA document
+  limit: ""
+  periodTime: ""
+  periodTimeUnit: ""            # SECONDS | MINUTES | HOURS

@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tms-quota
+  labels:
+    app.kubernetes.io/part-of: tms
+spec:
+  hard:
+    requests.cpu: {{ required "quota.requestsCpu is required" .Values.quota.requestsCpu | quote }}
+    requests.memory: {{ required "quota.requestsMemory is required" .Values.quota.requestsMemory | quote }}
+    limits.cpu: {{ required "quota.limitsCpu is required" .Values.quota.limitsCpu | quote }}
+    limits.memory: {{ required "quota.limitsMemory is required" .Values.quota.limitsMemory | quote }}
+    pods: {{ required "quota.pods is required" .Values.quota.pods | quote }}
+    # Services are reached through Gravitee or the OCI native ingress only (its load balancer is not a Service).
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tms-limits
+  labels:
+    app.kubernetes.io/part-of: tms
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: {{ .Values.limits.defaultRequestCpu | quote }}
+        memory: {{ .Values.limits.defaultRequestMemory | quote }}
+      default:
+        cpu: {{ .Values.limits.defaultCpu | quote }}
+        memory: {{ .Values.limits.defaultMemory | quote }}
+      max:
+        cpu: {{ .Values.limits.maxCpu | quote }}
+        memory: {{ .Values.limits.maxMemory | quote }}

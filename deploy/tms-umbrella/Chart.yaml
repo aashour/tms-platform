@@ -1,0 +1,63 @@
+apiVersion: v2
+name: tms-umbrella
+description: Whole TMS environment in one release (new environment or DR rebuild). Day-to-day deploys stay per service.
+type: application
+version: 0.1.0
+# The charts stay in their sub-projects; this chart only points at them (monorepo paths).
+dependencies:
+  - name: tms-audit
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-audit
+    condition: tms-audit.enabled
+  - name: tms-collaboration
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-collaboration
+    condition: tms-collaboration.enabled
+  - name: tms-file
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-file
+    condition: tms-file.enabled
+  - name: tms-integration
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-integration
+    condition: tms-integration.enabled
+  - name: tms-notification
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-notification
+    condition: tms-notification.enabled
+  - name: tms-org
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-org
+    condition: tms-org.enabled
+  - name: tms-reporting
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-reporting
+    condition: tms-reporting.enabled
+  - name: tms-rules
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-rules
+    condition: tms-rules.enabled
+  - name: tms-sla
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-sla
+    condition: tms-sla.enabled
+  - name: tms-task
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-task
+    condition: tms-task.enabled
+  - name: tms-workflow
+    version: 1.0.0
+    repository: file://../../../tms-services/deploy/helm/tms-workflow
+    condition: tms-workflow.enabled
+  - name: strapi-cms
+    version: 0.1.0
+    repository: file://../../../tms-cms/deploy/helm/strapi-cms
+    condition: strapi-cms.enabled
+  - name: elsa-studio
+    version: 0.1.0
+    repository: file://../../../tms-elsa-studio/deploy/helm/elsa-studio
+    condition: elsa-studio.enabled
+  - name: tms-web
+    version: 0.1.0
+    repository: file://../../../tms-web/deploy/helm/tms-web
+    condition: tms-web.enabled

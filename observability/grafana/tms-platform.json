@@ -1,0 +1,230 @@
+{
+  "title": "TMS platform",
+  "uid": "tms-platform",
+  "description": "Elsa health, integrations, audit chain, certificates and firing TMS alerts (SDD 11.4). Service lag, queues and latency: dashboard uid tms-services.",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "namespace",
+        "type": "custom",
+        "query": "tms-dev,tms-uat,tms-prod",
+        "current": {
+          "text": "tms-prod",
+          "value": "tms-prod"
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "TMS services",
+      "type": "link",
+      "url": "/d/tms-services"
+    }
+  ],
+  "panels": [
+    {
+      "type": "table",
+      "title": "Firing TMS alerts",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (alertname, severity) (ALERTS{alertstate=\"firing\", alertname=~\"Tms.*\"})",
+          "legendFormat": "{{alertname}} ({{severity}})"
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Elsa: workflow-service pods available",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(kube_deployment_status_replicas_available{namespace=\"$namespace\", deployment=\"workflow-service\"})",
+          "legendFormat": "available"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Elsa: faulted instances",
+      "gridPos": {
+        "x": 8,
+        "y": 8,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(tms_workflow_faulted_instances)",
+          "legendFormat": "faulted"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "Elsa: workflow-service p95 and 5xx",
+      "gridPos": {
+        "x": 16,
+        "y": 8,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name=\"workflow-service\", http_route!~\"/healthz|/readyz\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"workflow-service\", http_response_status_code=~\"5..\"}[5m]))",
+          "legendFormat": "5xx/s"
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Muamalat poll and push failures (15 min)",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(tms_moamalat_sync_failed_total[15m]))",
+          "legendFormat": "failures"
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Audit chain: breaks and failed verify runs (24 h)",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(tms_audit_chain_broken_total[24h]))",
+          "legendFormat": "breaks"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(tms_audit_verify_failed_total[24h]))",
+          "legendFormat": "verify failed"
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "bargauge",
+      "title": "Certificate days left",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "d"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min by (instance) (probe_ssl_earliest_cert_expiry{job=~\"tms-.*\"} - time()) / 86400",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "id": 7
+    }
+  ]
+}

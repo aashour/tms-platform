@@ -1,0 +1,42 @@
+# Non-secret settings only. Install one release per namespace: -f values-<env>.yaml.
+environment: ""   # dev | uat | prod; the OCI Vault key prefix
+
+# Sized from the service charts (see docs/notes/work/01-oke-baseline.md); set per environment.
+quota:
+  requestsCpu: ""
+  requestsMemory: ""
+  limitsCpu: ""
+  limitsMemory: ""
+  pods: ""
+
+# Applied to a container that sets no resources of its own; the service charts set theirs.
+limits:
+  defaultRequestCpu: 50m
+  defaultRequestMemory: 128Mi
+  defaultCpu: 500m
+  defaultMemory: 256Mi
+  maxCpu: "2"
+  maxMemory: 2Gi
+
+# External Secrets Operator (docs/notes/cluster-facts.md, read on nonprod 2026-11-21; prod API version not checked).
+externalSecrets:
+  apiVersion: external-secrets.io/v1
+  store: oci-vault
+  storeKind: ClusterSecretStore
+
+# Harbor pull secret for the namespace. The robot account's docker config JSON is the OCI Vault entry
+# <environment>-<vaultKey>. Empty vaultKey renders nothing.
+harborPull:
+  name: harbor-robot-pull
+  vaultKey: tms-harbor-pull   # harbor/projects.yaml, robot tms-pull-<env>
+
+# tms-web on its own private OCI native ingress class; TLS ends on its OCI load balancer with an OCI Certificates
+# certificate (owner decisions 2026-11-21 M3 and 2026-11-22, decisions.md). No wildcard Secret in any TMS namespace.
+# Empty host, ingressClassName or certificateOcid renders no Ingress (fails closed); the rest are then required.
+web:
+  host: ""               # not known yet (open-questions.md)
+  ingressClassName: ""   # CHANGE: the new tms-web class (isPrivate: true); the platform team creates it (platform-requests.md)
+  certificateOcid: ""    # CHANGE per environment: OCI Certificates certificate OCID (not created yet)
+  service: tms-web       # tms-web/deploy/helm/tms-web
+  port: 80
+  healthPath: /readyz    # tms-web readiness probe

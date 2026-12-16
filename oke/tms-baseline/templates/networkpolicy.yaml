@@ -1,0 +1,11 @@
+# Default deny for every pod in the namespace, both directions (SDD 9.3). Each chart adds the allows for its own pods
+# (tms-service-lib, strapi-cms, elsa-studio); a pod without its own policy can reach nothing, DNS included.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    app.kubernetes.io/part-of: tms
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

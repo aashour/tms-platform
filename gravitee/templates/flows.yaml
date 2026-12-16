@@ -1,0 +1,51 @@
+# Policy chain for every TMS API (rules/gravitee.md, SDD 5.1 and 5.5, gravitee-edge-rbac-policy.proposed.md).
+# The plan (OAuth2, Gravitee AM introspection) has already validated the gateway token before these steps run.
+# Kinds and fields checked against GKO 4.11.x (crds/gravitee.io_apiv4definitions.yaml: step = name, description,
+# enabled, policy, configuration, condition). Policy ids: rate-limit, transform-headers.
+- name: tms-chain
+  enabled: true
+  selectors:
+    - type: HTTP
+      path: /
+      pathOperator: STARTS_WITH
+  request:
+    - name: Rate limit
+      enabled: true
+      policy: rate-limit
+      configuration:
+        async: false
+        addHeaders: true
+        rate:
+          useKeyOnly: false
+          key: ""
+          limit: ${rateLimit.limit}
+          periodTime: ${rateLimit.periodTime}
+          periodTimeUnit: ${rateLimit.periodTimeUnit}
+    - name: Remove client identity headers
+      description: The edge never forwards an identity or role header a client sent (edge proposal, step 6).
+      enabled: true
+      policy: transform-headers
+      configuration:
+        scope: REQUEST
+        removeHeaders: [X-Tms-Oid, X-Tms-Roles]
+    - name: Strip gateway token on user requests
+      description: >-
+        SDD 5.1 and 5.5: with X-User-Token the bearer is removed and X-User-Token passes untouched. Without it the
+        call is a system call and the bearer is forwarded, so the service can check the operation scope.
+      enabled: true
+      policy: transform-headers
+      condition: "{#request.headers['X-User-Token'] != null}"
+      configuration:
+        scope: REQUEST
+        removeHeaders: [Authorization]
+    - name: Correlation id
+      description: Adds X-Correlation-Id when the caller sent none; an existing one passes untouched.
+      enabled: true
+      policy: transform-headers
+      condition: "{#request.headers['X-Correlation-Id'] == null}"
+      configuration:
+        scope: REQUEST
+        addHeaders:
+          - name: X-Correlation-Id
+            value: "{#request.id}"
+  response: []

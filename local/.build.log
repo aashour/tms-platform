@@ -1,0 +1,457 @@
+ Image tms-local/workflow-service:dev Building 
+ Image tms-local/rules-service:dev Building 
+ Image tms-local/sla-service:dev Building 
+ Image tms-local/audit-service:dev Building 
+ Image tms-local/elsa-studio:dev Building 
+ Image tms-local/notification-service:dev Building 
+ Image tms-local/elsa-server-stub:dev Building 
+ Image tms-local/cms:dev Building 
+ Image tms-local/org-service:dev Building 
+ Image tms-local/task-service:dev Building 
+ Image tms-local/integration-service:dev Building 
+ Image tms-local/file-service:dev Building 
+ Image tms-local/web:dev Building 
+ Image tms-local/collaboration-service:dev Building 
+ Image tms-local/reporting-service:dev Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 7.49kB done
+#1 DONE 0.0s
+
+#2 [elsa-server internal] load build definition from Dockerfile
+#2 transferring dockerfile: 515B 0.0s done
+#2 ...
+
+#3 [web internal] load build definition from Dockerfile
+#3 transferring dockerfile: 1.85kB 0.2s done
+#3 DONE 3.4s
+
+#4 [elsa-studio internal] load build definition from Dockerfile
+#4 transferring dockerfile: 976B 0.1s done
+#4 DONE 3.7s
+
+#5 [workflow internal] load build definition from Dockerfile
+#5 transferring dockerfile: 1.47kB 0.0s done
+#5 ...
+
+#2 [elsa-server internal] load build definition from Dockerfile
+#2 DONE 3.7s
+
+#6 [strapi internal] load build definition from Dockerfile
+#6 transferring dockerfile: 2.43kB done
+#6 DONE 4.2s
+
+#7 [elsa-studio internal] load metadata for mcr.microsoft.com/dotnet/sdk:10.0
+#7 DONE 0.0s
+
+#8 [web internal] load metadata for docker.io/library/node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402
+#8 DONE 0.0s
+
+#9 [web internal] load .dockerignore
+#9 ...
+
+#7 [elsa-server internal] load metadata for mcr.microsoft.com/dotnet/sdk:10.0
+#7 DONE 0.0s
+
+#5 [org internal] load build definition from Dockerfile
+#5 DONE 4.5s
+
+#10 [elsa-server internal] load metadata for mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+#10 ...
+
+#8 [strapi internal] load metadata for docker.io/library/node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402
+#8 DONE 0.0s
+
+#7 [org internal] load metadata for mcr.microsoft.com/dotnet/sdk:10.0
+#7 DONE 0.0s
+
+#10 [org internal] load metadata for mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+#10 ...
+
+#9 [web internal] load .dockerignore
+#9 transferring context: 291B 0.0s done
+#9 DONE 3.0s
+
+#11 [strapi internal] load .dockerignore
+#11 transferring context: 352B 0.0s done
+#11 ...
+
+#12 [web internal] load build context
+#12 DONE 0.0s
+
+#13 [web deps 1/4] FROM docker.io/library/node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402
+#13 DONE 0.0s
+
+#11 [strapi internal] load .dockerignore
+#11 DONE 3.2s
+
+#10 [org internal] load metadata for mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+#10 ...
+
+#14 [web deps 2/4] WORKDIR /app
+#14 CACHED
+
+#13 [strapi deps 1/4] FROM docker.io/library/node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402
+#13 DONE 0.0s
+
+#15 [strapi runtime 2/7] RUN apk add --no-cache dumb-init
+#15 CACHED
+
+#16 [strapi runtime 3/7] WORKDIR /app
+#16 CACHED
+
+#17 [strapi internal] load build context
+#17 transferring context: 411.71kB 1.4s
+#17 transferring context: 1.04MB 2.1s done
+#17 DONE 5.1s
+
+#12 [web internal] load build context
+#12 transferring context: 1.19MB 2.6s done
+#12 DONE 6.2s
+
+#10 [org internal] load metadata for mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+#10 ...
+
+#18 [strapi build 3/6] COPY package.json package-lock.json ./
+#18 CACHED
+
+#19 [strapi build 4/6] RUN npm ci --include=dev --ignore-scripts --no-audit --no-fund
+#19 CACHED
+
+#20 [strapi build 5/6] COPY . .
+#20 ...
+
+#10 [rules internal] load metadata for mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+#10 DONE 13.8s
+
+#21 [rules internal] load .dockerignore
+#21 ...
+
+#20 [strapi build 5/6] COPY . .
+#20 DONE 6.3s
+
+#22 [strapi build 6/6] RUN npm run build
+#22 ...
+
+#23 [web deps 3/4] COPY package.json package-lock.json ./
+#23 DONE 6.4s
+
+#24 [elsa-server internal] load .dockerignore
+#24 transferring context: 50B 0.0s done
+#24 ...
+
+#25 [web deps 4/4] RUN npm ci --ignore-scripts --no-audit --no-fund
+#25 ...
+
+#24 [elsa-server internal] load .dockerignore
+#24 DONE 8.3s
+
+#21 [rules internal] load .dockerignore
+#21 transferring context: 121B 0.0s done
+#21 ...
+
+#26 [elsa-server internal] load build context
+#26 DONE 0.0s
+
+#27 [elsa-server stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 DONE 0.0s
+
+#28 [elsa-server build 1/6] FROM mcr.microsoft.com/dotnet/sdk:10.0
+#28 DONE 0.0s
+
+#29 [elsa-studio internal] load .dockerignore
+#29 transferring context: 142B 0.1s done
+#29 ...
+
+#21 [sla internal] load .dockerignore
+#21 DONE 10.9s
+
+#25 [web deps 4/4] RUN npm ci --ignore-scripts --no-audit --no-fund
+#25 ...
+
+#26 [elsa-server internal] load build context
+#26 ...
+
+#28 [rules build 1/6] FROM mcr.microsoft.com/dotnet/sdk:10.0
+#28 DONE 0.0s
+
+#30 [rules internal] load build context
+#30 ...
+
+#29 [elsa-studio internal] load .dockerignore
+#29 DONE 12.8s
+
+#27 [rules stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 resolve mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 ...
+
+#31 [sla build 2/6] WORKDIR /src
+#31 CACHED
+
+#27 [rules stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 ...
+
+#28 [elsa-studio build 1/6] FROM mcr.microsoft.com/dotnet/sdk:10.0
+#28 DONE 0.0s
+
+#31 [elsa-studio build 2/6] WORKDIR /src
+#31 CACHED
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 resolve mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76 5.1s done
+#27 resolve mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76 5.1s done
+#27 sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76 1.08kB / 1.08kB done
+#27 sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76 1.08kB / 1.08kB done
+#27 sha256:42b64e9b137e1fe99f9158418cb4430a18922f8a2b404eeaa296b8d61f4782cb 1.37kB / 1.37kB done
+#27 sha256:42b64e9b137e1fe99f9158418cb4430a18922f8a2b404eeaa296b8d61f4782cb 1.37kB / 1.37kB done
+#27 sha256:146755b089ade0e9b7bfca0dfa1a5226d755e49a316ddbddd700ca508e09b84c 2.39kB / 2.39kB done
+#27 ...
+
+#26 [elsa-server internal] load build context
+#26 transferring context: 3.65kB 0.1s done
+#26 DONE 7.9s
+
+#30 [rules internal] load build context
+#30 ...
+
+#32 [elsa-server build 3/6] COPY ElsaServer.csproj .
+#32 CACHED
+
+#33 [elsa-server build 4/6] RUN dotnet restore
+#33 CACHED
+
+#34 [elsa-server build 5/6] COPY Program.cs .
+#34 CACHED
+
+#35 [elsa-server build 6/6] RUN dotnet publish -c Release -o /app --no-restore -p:UseAppHost=false
+#35 CACHED
+
+#30 [rules internal] load build context
+#30 transferring context: 3.69MB 2.2s done
+#30 ...
+
+#36 [elsa-studio internal] load build context
+#36 transferring context: 16.32kB 0.6s done
+#36 DONE 7.9s
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 11.53MB / 21.87MB 3.2s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 2.10MB / 37.60MB 3.2s
+#27 sha256:b086bb255de2284da1e7b4f493046287e574a5aac0d67068e51a684508ec903b 0B / 120B 3.2s
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 13.63MB / 21.87MB 3.5s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 4.19MB / 37.60MB 3.5s
+#27 sha256:b086bb255de2284da1e7b4f493046287e574a5aac0d67068e51a684508ec903b 120B / 120B 3.8s
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 15.73MB / 21.87MB 3.9s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 6.29MB / 37.60MB 3.9s
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 17.83MB / 21.87MB 4.1s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 8.39MB / 37.60MB 4.1s
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 19.99MB / 21.87MB 4.4s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 11.53MB / 37.60MB 4.4s
+#27 ...
+
+#30 [reporting internal] load build context
+#30 DONE 11.0s
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 21.87MB / 21.87MB 4.7s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 14.68MB / 37.60MB 4.7s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 17.83MB / 37.60MB 4.8s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 19.92MB / 37.60MB 4.9s
+#27 sha256:b086bb255de2284da1e7b4f493046287e574a5aac0d67068e51a684508ec903b 120B / 120B 4.3s done
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 23.07MB / 37.60MB 5.1s
+#27 sha256:b086bb255de2284da1e7b4f493046287e574a5aac0d67068e51a684508ec903b 120B / 120B 4.3s done
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 27.26MB / 37.60MB 5.3s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 30.41MB / 37.60MB 5.5s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 33.55MB / 37.60MB 5.7s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 36.70MB / 37.60MB 5.9s
+#27 ...
+
+#37 [elsa-studio build 3/6] COPY src/TmsElsaStudio/TmsElsaStudio.csproj src/TmsElsaStudio/
+#37 CACHED
+
+#38 [elsa-studio build 4/6] RUN dotnet restore src/TmsElsaStudio/TmsElsaStudio.csproj
+#38 CACHED
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 sha256:27634c734f9f7458ae4083c30abebe735cc509c6ad8eb3d34b981cc3b3a42e1f 0B / 153B 8.3s
+#27 sha256:27634c734f9f7458ae4083c30abebe735cc509c6ad8eb3d34b981cc3b3a42e1f 153B / 153B 9.3s
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 21.87MB / 21.87MB 9.7s
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 37.60MB / 37.60MB 11.0s
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 21.87MB / 21.87MB 11.4s done
+#27 sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 21.87MB / 21.87MB 11.4s done
+#27 sha256:27634c734f9f7458ae4083c30abebe735cc509c6ad8eb3d34b981cc3b3a42e1f 153B / 153B 11.9s done
+#27 sha256:27634c734f9f7458ae4083c30abebe735cc509c6ad8eb3d34b981cc3b3a42e1f 153B / 153B 11.9s done
+#27 extracting sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5
+#27 sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 37.60MB / 37.60MB 12.1s done
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 0B / 13.11MB 13.2s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 1.05MB / 13.11MB 13.7s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 2.10MB / 13.11MB 14.2s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 4.19MB / 13.11MB 14.6s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 5.24MB / 13.11MB 14.8s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 7.34MB / 13.11MB 15.1s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 8.39MB / 13.11MB 15.2s
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 9.44MB / 13.11MB 15.4s
+#27 ...
+
+#39 [elsa-studio build 5/6] COPY src/ src/
+#39 ...
+
+#40 [reporting build 3/5] COPY . .
+#40 ...
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 13.11MB / 13.11MB 17.8s
+#27 extracting sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 8.0s
+#27 extracting sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 10.5s done
+#27 extracting sha256:a76d9009c956db66cdbb4714fe894a3f4540089f4d1cd2397ab34b84483417e5 10.5s done
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 13.11MB / 13.11MB 23.2s done
+#27 ...
+
+#39 [elsa-studio build 5/6] COPY src/ src/
+#39 DONE 17.7s
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 13.11MB / 13.11MB 23.2s done
+#27 ...
+
+#41 [elsa-studio build 6/6] RUN dotnet publish src/TmsElsaStudio/TmsElsaStudio.csproj -c Release -o /app --no-restore -p:UseAppHost=false
+#41 ...
+
+#40 [notification build 3/5] COPY . .
+#40 DONE 21.6s
+
+#42 [rules build 4/5] RUN test -n "Rules" && dotnet publish       "src/Services/Rules/Sera.Tms.Rules.Api/Sera.Tms.Rules.Api/Sera.Tms.Rules.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#42 ...
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 extracting sha256:b086bb255de2284da1e7b4f493046287e574a5aac0d67068e51a684508ec903b done
+#27 extracting sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 0.7s
+#27 extracting sha256:9e721661a99f3d399fcf2ac9e78d6ee0a0bb7f26ee589489528f9a39d42c1d09 2.5s done
+#27 extracting sha256:27634c734f9f7458ae4083c30abebe735cc509c6ad8eb3d34b981cc3b3a42e1f
+#27 extracting sha256:27634c734f9f7458ae4083c30abebe735cc509c6ad8eb3d34b981cc3b3a42e1f done
+#27 ...
+
+#43 [task build 4/5] RUN test -n "Task" && dotnet publish       "src/Services/Task/Sera.Tms.Task.Api/Sera.Tms.Task.Api/Sera.Tms.Task.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#43 ...
+
+#44 [audit build 4/5] RUN test -n "Audit" && dotnet publish       "src/Services/Audit/Sera.Tms.Audit.Api/Sera.Tms.Audit.Api/Sera.Tms.Audit.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#44 ...
+
+#45 [workflow build 4/5] RUN test -n "Workflow" && dotnet publish       "src/Services/Workflow/Sera.Tms.Workflow.Api/Sera.Tms.Workflow.Api/Sera.Tms.Workflow.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#45 ...
+
+#46 [file build 4/5] RUN test -n "File" && dotnet publish       "src/Services/File/Sera.Tms.File.Api/Sera.Tms.File.Api/Sera.Tms.File.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#46 ...
+
+#47 [reporting build 4/5] RUN test -n "Reporting" && dotnet publish       "src/Services/Reporting/Sera.Tms.Reporting.Api/Sera.Tms.Reporting.Api/Sera.Tms.Reporting.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#47 ...
+
+#48 [notification build 4/5] RUN test -n "Notification" && dotnet publish       "src/Services/Notification/Sera.Tms.Notification.Api/Sera.Tms.Notification.Api/Sera.Tms.Notification.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#48 ...
+
+#49 [org build 4/5] RUN test -n "Org" && dotnet publish       "src/Services/Org/Sera.Tms.Org.Api/Sera.Tms.Org.Api/Sera.Tms.Org.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#49 ...
+
+#50 [integration build 4/5] RUN test -n "Integration" && dotnet publish       "src/Services/Integration/Sera.Tms.Integration.Api/Sera.Tms.Integration.Api/Sera.Tms.Integration.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#50 ...
+
+#51 [collaboration build 4/5] RUN test -n "Collaboration" && dotnet publish       "src/Services/Collaboration/Sera.Tms.Collaboration.Api/Sera.Tms.Collaboration.Api/Sera.Tms.Collaboration.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#51 ...
+
+#52 [sla build 4/5] RUN test -n "Sla" && dotnet publish       "src/Services/Sla/Sera.Tms.Sla.Api/Sera.Tms.Sla.Api/Sera.Tms.Sla.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#52 ...
+
+#22 [strapi build 6/6] RUN npm run build
+#22 47.30 
+#22 47.30 > tms-cms@0.1.0 build
+#22 47.30 > strapi build
+#22 47.30 
+#22 ...
+
+#27 [elsa-studio stage-1 1/3] FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+#27 extracting sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2
+#27 extracting sha256:fb899ed6996be3d1cef45dcb13a17fbdf104b355f707d9ce609737305a5497f2 1.9s done
+#27 DONE 61.8s
+
+#47 [reporting build 4/5] RUN test -n "Reporting" && dotnet publish       "src/Services/Reporting/Sera.Tms.Reporting.Api/Sera.Tms.Reporting.Api/Sera.Tms.Reporting.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#47 ...
+
+#53 [file stage-1 2/3] WORKDIR /app
+#53 DONE 15.4s
+
+#54 [elsa-server stage-1 3/3] COPY --from=build /app .
+#54 DONE 58.7s
+
+#25 [web deps 4/4] RUN npm ci --ignore-scripts --no-audit --no-fund
+#25 ...
+
+#55 [elsa-server] exporting to image
+#55 exporting layers
+#55 exporting layers 5.7s done
+#55 writing image sha256:a0e84f0a055acc6f55c97085d4075a8aa918ef4a45c4481f0236f4ed5e01bda6
+#55 writing image sha256:a0e84f0a055acc6f55c97085d4075a8aa918ef4a45c4481f0236f4ed5e01bda6 0.3s done
+#55 naming to docker.io/tms-local/elsa-server-stub:dev
+#55 naming to docker.io/tms-local/elsa-server-stub:dev 1.7s done
+#55 DONE 11.0s
+
+#49 [org build 4/5] RUN test -n "Org" && dotnet publish       "src/Services/Org/Sera.Tms.Org.Api/Sera.Tms.Org.Api/Sera.Tms.Org.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#49 ...
+
+#56 [elsa-server] resolving provenance for metadata file
+#56 DONE 0.2s
+
+#50 [integration build 4/5] RUN test -n "Integration" && dotnet publish       "src/Services/Integration/Sera.Tms.Integration.Api/Sera.Tms.Integration.Api/Sera.Tms.Integration.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#50 ...
+
+#51 [collaboration build 4/5] RUN test -n "Collaboration" && dotnet publish       "src/Services/Collaboration/Sera.Tms.Collaboration.Api/Sera.Tms.Collaboration.Api/Sera.Tms.Collaboration.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#51 125.7   Determining projects to restore...
+#51 ...
+
+#52 [sla build 4/5] RUN test -n "Sla" && dotnet publish       "src/Services/Sla/Sera.Tms.Sla.Api/Sera.Tms.Sla.Api/Sera.Tms.Sla.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#52 128.2   Determining projects to restore...
+#52 ...
+
+#45 [workflow build 4/5] RUN test -n "Workflow" && dotnet publish       "src/Services/Workflow/Sera.Tms.Workflow.Api/Sera.Tms.Workflow.Api/Sera.Tms.Workflow.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#45 125.8   Determining projects to restore...
+#45 ...
+
+#50 [integration build 4/5] RUN test -n "Integration" && dotnet publish       "src/Services/Integration/Sera.Tms.Integration.Api/Sera.Tms.Integration.Api/Sera.Tms.Integration.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#50 125.7   Determining projects to restore...
+#50 ...
+
+#43 [task build 4/5] RUN test -n "Task" && dotnet publish       "src/Services/Task/Sera.Tms.Task.Api/Sera.Tms.Task.Api/Sera.Tms.Task.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#43 125.9   Determining projects to restore...
+#43 ...
+
+#49 [org build 4/5] RUN test -n "Org" && dotnet publish       "src/Services/Org/Sera.Tms.Org.Api/Sera.Tms.Org.Api/Sera.Tms.Org.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#49 125.9   Determining projects to restore...
+#49 ...
+
+#42 [rules build 4/5] RUN test -n "Rules" && dotnet publish       "src/Services/Rules/Sera.Tms.Rules.Api/Sera.Tms.Rules.Api/Sera.Tms.Rules.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#42 127.8   Determining projects to restore...
+#42 ...
+
+#48 [notification build 4/5] RUN test -n "Notification" && dotnet publish       "src/Services/Notification/Sera.Tms.Notification.Api/Sera.Tms.Notification.Api/Sera.Tms.Notification.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#48 127.1   Determining projects to restore...
+#48 ...
+
+#46 [file build 4/5] RUN test -n "File" && dotnet publish       "src/Services/File/Sera.Tms.File.Api/Sera.Tms.File.Api/Sera.Tms.File.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#46 127.2   Determining projects to restore...
+#46 ...
+
+#44 [audit build 4/5] RUN test -n "Audit" && dotnet publish       "src/Services/Audit/Sera.Tms.Audit.Api/Sera.Tms.Audit.Api/Sera.Tms.Audit.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#44 127.2   Determining projects to restore...
+#44 ...
+
+#47 [reporting build 4/5] RUN test -n "Reporting" && dotnet publish       "src/Services/Reporting/Sera.Tms.Reporting.Api/Sera.Tms.Reporting.Api/Sera.Tms.Reporting.Api.csproj"       -c Release -o /app -p:ServiceAssemblyName=service -p:UseAppHost=false
+#47 127.8   Determining projects to restore...
+#47 ...
+
+#41 [elsa-studio build 6/6] RUN dotnet publish src/TmsElsaStudio/TmsElsaStudio.csproj -c Release -o /app --no-restore -p:UseAppHost=false
+#41 188.7 /src/src/TmsElsaStudio/TmsElsaStudio.csproj : warning NU1510: PackageReference Microsoft.AspNetCore.SignalR.Common will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+#41 188.7 /src/src/TmsElsaStudio/TmsElsaStudio.csproj : warning NU1510: PackageReference Microsoft.AspNetCore.WebUtilities will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+target rules: failed to receive status: rpc error: code = Unavailable desc = error reading from server: EOF
+
+
+
+View build details: docker-desktop://dashboard/build/default/default/egvtvkmkpswdraq4g426db0rw
+

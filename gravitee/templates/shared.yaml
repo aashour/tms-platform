@@ -1,0 +1,74 @@
+# Shared GKO resources for one environment: ManagementContext reference, Gravitee AM OAuth2 resource, and the
+# ExternalSecrets that hold their credentials. No credential is in git: OCI Vault -> External Secrets -> Secret,
+# read by GKO through auth.secretRef and the [[ secret `name/key` ]] template (GKO 4.11.x examples).
+apiVersion: ${externalSecrets.apiVersion}
+kind: ExternalSecret
+metadata:
+  name: ${contextName}-credentials
+  namespace: ${namespace}
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: ${externalSecrets.store}
+    kind: ${externalSecrets.storeKind}
+  target:
+    name: ${contextName}-credentials
+    creationPolicy: Owner
+  data:
+    # Key names GKO reads from the ManagementContext secret (bearer token of an APIM service account).
+    - secretKey: bearerToken
+      remoteRef:
+        key: ${environment}-${managementContext.vaultKey}
+---
+apiVersion: ${externalSecrets.apiVersion}
+kind: ExternalSecret
+metadata:
+  name: ${amResourceName}-credentials
+  namespace: ${namespace}
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: ${externalSecrets.store}
+    kind: ${externalSecrets.storeKind}
+  target:
+    name: ${amResourceName}-credentials
+    creationPolicy: Owner
+  data:
+    - secretKey: clientId
+      remoteRef:
+        key: ${environment}-${am.vaultKey}-client-id
+    - secretKey: clientSecret
+      remoteRef:
+        key: ${environment}-${am.vaultKey}-client-secret
+---
+apiVersion: gravitee.io/v1alpha1
+kind: ManagementContext
+metadata:
+  name: ${contextName}
+  namespace: ${namespace}
+spec:
+  baseUrl: ${managementContext.baseUrl}
+  environmentId: ${managementContext.environmentId}
+  organizationId: ${managementContext.organizationId}
+  auth:
+    secretRef:
+      name: ${contextName}-credentials
+---
+# Introspection client for the OAuth2 plans (examples/apim/api_resource/api-resource-oauth2-am.yml).
+apiVersion: gravitee.io/v1alpha1
+kind: ApiResource
+metadata:
+  name: ${amResourceName}
+  namespace: ${namespace}
+spec:
+  name: ${amResourceName}
+  type: oauth2-am-resource
+  enabled: true
+  configuration:
+    useSystemProxy: false
+    version: ${am.version}
+    userClaim: sub
+    serverURL: ${am.serverUrl}
+    securityDomain: ${am.securityDomain}
+    clientId: "[[ secret `${amResourceName}-credentials/clientId` ]]"
+    clientSecret: "[[ secret `${amResourceName}-credentials/clientSecret` ]]"

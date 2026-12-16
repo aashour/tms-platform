@@ -1,0 +1,8 @@
+# dev (namespace tms-dev, OKE non-production). Quota: base replicas of every chart plus surge; proposed, see the brief.
+environment: dev
+quota:
+  requestsCpu: "4"
+  requestsMemory: 12Gi
+  limitsCpu: "40"
+  limitsMemory: 24Gi
+  pods: "40"

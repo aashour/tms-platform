@@ -1,0 +1,850 @@
+# tms-platform slice 08: the whole TMS platform on one developer machine. DEV ONLY: used in no environment.
+# Start: docker compose -f local/docker-compose.yml up -d --build   (from tms-platform/, with local/.env filled in)
+# Owner decisions (docs/notes/decisions.md, 2026-11-25): A reverse proxy as gateway; real Entra sign-in; real Moamalat,
+# Graph, EWS and SMTP (credentials from local/.env, never in this file). Every host port binds to 127.0.0.1.
+name: tms-local
+
+x-svc-env: &svc-env
+  ASPNETCORE_ENVIRONMENT: Production
+  Authorization__Opa__Enabled: "true"
+  RbacSubscriber__OpaBaseUrl: http://127.0.0.1:8181/
+  RbacSubscriber__OrgServiceBaseUrl: https://gateway:8443/tms-org/v1/
+  SSL_CERT_FILE: /tools/ca-bundle.pem   # trusts the local gateway cert (made by the tools job) plus the system CAs
+  RbacSubscriber__TokenEndpoint: ${AM_TOKEN_ENDPOINT}
+  Entra__TenantId: ${ENTRA_TENANT_ID}
+  Entra__Audience: ${ENTRA_API_AUDIENCE}
+  GraviteeSystem__Issuer: ${GRAVITEE_ISSUER}
+  GraviteeSystem__Audience: ${GRAVITEE_AUDIENCE}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+# The chiseled service images have no shell and no curl: probes use a static busybox copied into the tools volume.
+x-probe: &probe
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 20s
+
+services:
+  tools:
+    # Also makes the gateway's self-signed TLS cert (DEV ONLY; services require https for OrgServiceBaseUrl) and
+    # /tools/ca-bundle.pem = system CAs + that cert, which the services trust through SSL_CERT_FILE.
+    image: alpine:3.20
+    command:
+      - sh
+      - -ec
+      - |
+        apk add --no-cache -q busybox-static openssl
+        cp /bin/busybox.static /tools/busybox && chmod 755 /tools/busybox
+        [ -s /tools/gateway.crt ] || openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj /CN=gateway \
+          -addext subjectAltName=DNS:gateway -keyout /tools/gateway.key -out /tools/gateway.crt
+        cat /etc/ssl/certs/ca-certificates.crt /tools/gateway.crt > /tools/ca-bundle.pem
+    volumes: [tools_data:/tools]
+    restart: "no"
+
+  postgres:
+    image: postgres:17.5-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      PGCTLTIMEOUT: "300"   # first-run init creates ~13 databases; the shutdown checkpoint can exceed pg_ctl's 60 s default on Docker Desktop disks
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../tms-services/deploy/local/initdb/01-databases.sh:/docker-entrypoint-initdb.d/01-databases.sh:ro
+      - ./initdb/02-extra.sh:/docker-entrypoint-initdb.d/02-extra.sh:ro   # Strapi and Elsa databases
+    healthcheck:
+      # TCP, not the socket: the init-time server listens on the socket only, so a socket check reports healthy too early
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_ADMIN_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 300s   # first-run init is slow; failures here do not count
+
+  rabbitmq:
+    image: rabbitmq:3.13.7-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports: ["127.0.0.1:15672:15672"]
+    volumes: [rabbitmq_data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4.4-alpine
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    # MinIO stopped publishing free images (2025); Chainguard's free build, pinned by digest as in tms-services.
+    image: cgr.dev/chainguard/minio@sha256:25bc63a89475bc494bfbce9bbeddb0421aece3f3968d77c809db5104d07b4545
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: [minio_data:/data, "tools_data:/tools:ro"]
+    networks:
+      default:
+        aliases: [minio.localhost]   # Strapi signs media URLs with this host; browsers resolve *.localhost to loopback
+    depends_on:
+      tools: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      <<: *probe
+
+  # Buckets: file working store, DMS archive (object lock needs it at creation), audit anchors, Strapi media. Idempotent.
+  minio-init:
+    image: amazon/aws-cli:2.27.31
+    depends_on:
+      minio: { condition: service_healthy }
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        e="--endpoint-url http://minio:9000"
+        for b in tms-files tms-audit-anchors tms-cms-media; do aws $$e s3api head-bucket --bucket $$b 2>/dev/null || aws $$e s3api create-bucket --bucket $$b; done
+        aws $$e s3api head-bucket --bucket tms-dms-archive 2>/dev/null || aws $$e s3api create-bucket --bucket tms-dms-archive --object-lock-enabled-for-bucket
+
+  clamav:
+    image: clamav/clamav-debian:1.4.3
+    volumes: [clamav_data:/var/lib/clamav]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.128.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["../../tms-services/deploy/local/otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+    # No healthcheck: the collector image has no shell or curl.
+
+  # Same paths as Gravitee (/tms-<api>/v1/...), context path stripped, Authorization and X-User-Token passed through.
+  gateway:
+    image: caddy:2.10.0-alpine
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "tools_data:/tools:ro"]
+    depends_on:
+      tools: { condition: service_completed_successfully }
+      task: { condition: service_healthy }
+      sla: { condition: service_healthy }
+      org: { condition: service_healthy }
+      collaboration: { condition: service_healthy }
+      workflow: { condition: service_healthy }
+      rules: { condition: service_healthy }
+      notification: { condition: service_healthy }
+      integration: { condition: service_healthy }
+      file: { condition: service_healthy }
+      reporting: { condition: service_healthy }
+      audit: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  task-migrate:
+    image: tms-local/task-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_task;Username=tms_task;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  task:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Task }
+    image: tms-local/task-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: task-service
+      RbacSubscriber__ClientId: tms-task
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_TASK}
+      ConnectionStrings__Db: Host=postgres;Database=tms_task;Username=tms_task;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      Task__FileServiceBaseUrl: http://gateway:8080/tms-file/v1/
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      task-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  task-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:task
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      task: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  sla-migrate:
+    image: tms-local/sla-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_sla;Username=tms_sla;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  sla:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Sla }
+    image: tms-local/sla-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: sla-service
+      RbacSubscriber__ClientId: tms-sla
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_SLA}
+      ConnectionStrings__Db: Host=postgres;Database=tms_sla;Username=tms_sla;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      sla-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  sla-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:sla
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      sla: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  org-migrate:
+    image: tms-local/org-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_org;Username=tms_org;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  org:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Org }
+    image: tms-local/org-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: org-service
+      RbacSubscriber__ClientId: tms-org
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_ORG}
+      ConnectionStrings__Db: Host=postgres;Database=tms_org;Username=tms_org;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      Org__SuperAdminOid: ${SUPER_ADMIN_OID}
+      Org__Graph__TenantId: ${ENTRA_TENANT_ID}
+      Org__Graph__ClientId: ${GRAPH_CLIENT_ID}
+      Org__Graph__ClientSecret: ${GRAPH_CLIENT_SECRET}
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      org-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  org-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:org
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      org: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  collaboration-migrate:
+    image: tms-local/collaboration-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_collaboration;Username=tms_collaboration;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  collaboration:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Collaboration }
+    image: tms-local/collaboration-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: collaboration-service
+      RbacSubscriber__ClientId: tms-collaboration
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_COLLABORATION}
+      ConnectionStrings__Db: Host=postgres;Database=tms_collaboration;Username=tms_collaboration;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      ConnectionStrings__Redis: redis:6379
+      Chat__EncryptionKey: ${CHAT_ENCRYPTION_KEY}
+      HubToken__Issuer: tms-web
+      HubToken__Audience: collaboration-service
+      HubToken__Jwks: ${HUB_TOKEN_JWKS}
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      collaboration-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  collaboration-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:collaboration
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      collaboration: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  workflow-migrate:
+    image: tms-local/workflow-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_workflow;Username=tms_workflow;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  workflow:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Workflow }
+    image: tms-local/workflow-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: workflow-service
+      RbacSubscriber__ClientId: tms-workflow
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_WORKFLOW}
+      ConnectionStrings__Db: Host=postgres;Database=tms_workflow;Username=tms_workflow;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      Workflow__SlaServiceBaseUrl: http://gateway:8080/tms-sla/v1/
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      workflow-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  workflow-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:workflow
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      workflow: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  rules-migrate:
+    image: tms-local/rules-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_rules;Username=tms_rules;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  rules:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Rules }
+    image: tms-local/rules-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: rules-service
+      RbacSubscriber__ClientId: tms-rules
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_RULES}
+      ConnectionStrings__Db: Host=postgres;Database=tms_rules;Username=tms_rules;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      rules-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  rules-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:rules
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      rules: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  notification-migrate:
+    image: tms-local/notification-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_notification;Username=tms_notification;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  notification:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Notification }
+    image: tms-local/notification-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: notification-service
+      RbacSubscriber__ClientId: tms-notification
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_NOTIFICATION}
+      ConnectionStrings__Db: Host=postgres;Database=tms_notification;Username=tms_notification;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      ConnectionStrings__Redis: redis:6379
+      Cms__BaseUrl: http://strapi:1337
+      Cms__Token: ${CMS_API_TOKEN}
+      Smtp__Host: ${SMTP_HOST}
+      Smtp__Port: "${SMTP_PORT}"
+      Smtp__From: ${SMTP_FROM}
+      Smtp__Username: ${SMTP_USERNAME}
+      Smtp__Password: ${SMTP_PASSWORD}
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      notification-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      strapi: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  notification-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:notification
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      notification: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  integration-migrate:
+    image: tms-local/integration-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_integration;Username=tms_integration;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  integration:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Integration }
+    image: tms-local/integration-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: integration-service
+      RbacSubscriber__ClientId: tms-integration
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_INTEGRATION}
+      ConnectionStrings__Db: Host=postgres;Database=tms_integration;Username=tms_integration;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      Moamalat__BaseUrl: ${MOAMALAT_BASE_URL}
+      Moamalat__TokenEndpoint: ${AM_TOKEN_ENDPOINT}
+      Moamalat__ClientId: ${WEB_GRAVITEE_CLIENT_ID}
+      Moamalat__ClientSecret: ${WEB_GRAVITEE_CLIENT_SECRET}
+      Moamalat__Scope: "moamalat:*"
+      Ews__Url: ${EWS_URL}
+      Ews__Username: ${EWS_USERNAME}
+      Ews__Password: ${EWS_PASSWORD}
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      integration-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  integration-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:integration
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      integration: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  file-migrate:
+    image: tms-local/file-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_file;Username=tms_file;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  file:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: File }
+    image: tms-local/file-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: file-service
+      RbacSubscriber__ClientId: tms-file
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_FILE}
+      ConnectionStrings__Db: Host=postgres;Database=tms_file;Username=tms_file;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      File__ServiceUrl: http://minio:9000
+      File__Bucket: tms-files
+      File__AccessKey: ${MINIO_ROOT_USER}
+      File__SecretKey: ${MINIO_ROOT_PASSWORD}
+      File__ClamAvHost: clamav
+      File__PublicBaseUrl: http://localhost:8080/tms-file/v1/
+      Archive__ServiceUrl: http://minio:9000
+      Archive__Bucket: tms-dms-archive
+      Archive__Region: us-east-1
+      Archive__AccessKey: ${MINIO_ROOT_USER}
+      Archive__SecretKey: ${MINIO_ROOT_PASSWORD}
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      file-migrate: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+      clamav: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  file-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:file
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      file: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  reporting-migrate:
+    image: tms-local/reporting-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_reporting;Username=tms_reporting;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  reporting:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Reporting }
+    image: tms-local/reporting-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: reporting-service
+      RbacSubscriber__ClientId: tms-reporting
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_REPORTING}
+      ConnectionStrings__Db: Host=postgres;Database=tms_reporting;Username=tms_reporting;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      reporting-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  reporting-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:reporting
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      reporting: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  audit-migrate:
+    image: tms-local/audit-service:dev
+    entrypoint: ["/app/efbundle"]
+    command: ["--connection", "Host=postgres;Database=tms_audit;Username=tms_audit;Password=${SERVICE_DB_PASSWORD}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  audit:
+    build:
+      context: ../../tms-services
+      args: { SERVICE: Audit }
+    image: tms-local/audit-service:dev
+    environment:
+      <<: *svc-env
+      OTEL_SERVICE_NAME: audit-service
+      RbacSubscriber__ClientId: tms-audit
+      RbacSubscriber__ClientSecret: ${RBAC_CLIENT_SECRET_AUDIT}
+      ConnectionStrings__Db: Host=postgres;Database=tms_audit;Username=tms_audit_app;Password=${SERVICE_DB_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      AuditAnchor__ServiceUrl: http://minio:9000
+      AuditAnchor__Bucket: tms-audit-anchors
+      AuditAnchor__AccessKey: ${MINIO_ROOT_USER}
+      AuditAnchor__SecretKey: ${MINIO_ROOT_PASSWORD}
+    volumes: ["tools_data:/tools:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      tools: { condition: service_completed_successfully }
+      audit-migrate: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      <<: *probe
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  audit-opa:
+    # Per-pod OPA sidecar (AD-16). RbacSubscriber:OpaBaseUrl must be loopback, so each OPA shares its service's network
+    # namespace and listens on 127.0.0.1 only. The Data API is writable and unauthenticated: never publish this port.
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr=127.0.0.1:8181", "--log-format=json", "--disable-telemetry", "/policy/authz.rego"]
+    network_mode: service:audit
+    volumes: ["../../tms-services/policy/rbac/authz.rego:/policy/authz.rego:ro", "tools_data:/tools:ro"]
+    depends_on:
+      audit: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8181/health"]
+      <<: *probe
+
+  strapi:
+    build:
+      context: ../../tms-cms
+    image: tms-local/cms:dev
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+      tools: { condition: service_completed_successfully }
+    environment: &strapi-env
+      S3_ENDPOINT: http://minio.localhost:9000
+      S3_REGION: us-east-1
+      S3_FORCE_PATH_STYLE: "true"
+      S3_BUCKET: tms-cms-media
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      APP_KEYS: ${STRAPI_APP_KEYS}
+      API_TOKEN_SALT: ${STRAPI_API_TOKEN_SALT}
+      ADMIN_JWT_SECRET: ${STRAPI_ADMIN_JWT_SECRET}
+      ENCRYPTION_KEY: ${STRAPI_ENCRYPTION_KEY}
+      IS_PROXIED: "false"
+      ADMIN_COOKIE_SECURE: "false"
+      DATABASE_SSL: "false"
+      CORS_ORIGIN: http://localhost:1337
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: tms_cms
+      DATABASE_USERNAME: tms_cms
+      DATABASE_PASSWORD: ${SERVICE_DB_PASSWORD}
+    ports: ["127.0.0.1:1337:1337"]
+    volumes: ["tools_data:/tools:ro"]
+    healthcheck:
+      test: ["CMD", "/tools/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:1337/_health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Content seed (SEED_TARGET=dev), one shot, after Strapi is up.
+  strapi-seed:
+    image: tms-local/cms:dev
+    depends_on:
+      strapi: { condition: service_healthy }
+    environment:
+      <<: *strapi-env
+      SEED_TARGET: dev
+    command: ["node", "dist/src/seed/run.js"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+
+  elsa-server:
+    build:
+      context: ../../tms-elsa-studio/deploy/local/elsa-server
+    image: tms-local/elsa-server-stub:dev
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Db: Host=postgres;Database=elsa;Username=elsa;Password=${SERVICE_DB_PASSWORD}
+      ApiKeys__dev-admin-key: "*"
+
+  # Elsa Studio keeps the repo's own mock OIDC (Studio sign-in only; not part of TMS user sign-in).
+  elsa-mock-oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
+    environment:
+      SERVER_PORT: "5090"
+      JSON_CONFIG: '{"interactiveLogin": true}'
+    ports: ["127.0.0.1:5090:5090", "127.0.0.1:5001:8080"]
+
+  elsa-studio:
+    build:
+      context: ../../tms-elsa-studio
+    image: tms-local/elsa-studio:dev
+    network_mode: service:elsa-mock-oidc   # same issuer name for browser and Studio, as in tms-elsa-studio's compose
+    depends_on: [elsa-server, elsa-mock-oidc]
+    environment:
+      Studio__ServerUrl: http://elsa-server:8080/elsa/api
+      Studio__ServerApiKey: dev-admin-key
+      Studio__ReadOnly: "false"
+      Studio__AdminGroupId: dev-workflow-admins
+      Oidc__Authority: http://localhost:5090/default
+      Oidc__ClientId: tms-elsa-studio
+      Oidc__ClientSecret: ${ELSA_OIDC_CLIENT_SECRET}
+      Oidc__RequireHttpsMetadata: "false"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    build:
+      context: ../../tms-web
+    image: tms-local/web:dev
+    depends_on:
+      redis: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      MOCKS: "off"
+      BFF_BASE_URL: http://localhost:3000
+      REDIS_URL: redis://redis:6379
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID}
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET}
+      TMS_API_SCOPE: ${TMS_API_SCOPE}
+      GRAVITEE_BASE_URL: http://gateway:8080
+      GRAVITEE_AM_TOKEN_URL: ${AM_TOKEN_ENDPOINT}
+      GRAVITEE_CLIENT_ID: ${WEB_GRAVITEE_CLIENT_ID}
+      GRAVITEE_CLIENT_SECRET: ${WEB_GRAVITEE_CLIENT_SECRET}
+      SESSION_SECRET: ${SESSION_SECRET}
+      CSRF_SECRET: ${CSRF_SECRET}
+      HUB_TOKEN_PRIVATE_JWK: ${HUB_TOKEN_PRIVATE_JWK}
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  tools_data:
+  postgres_data:
+  rabbitmq_data:
+  redis_data:
+  minio_data:
+  clamav_data:
+
+networks:
+  default:
+    name: tms-local-network

@@ -1,0 +1,22 @@
+# One OAuth2 plan per calling application on each API (decided 2026-11-17: OAuth2 plan, Gravitee AM introspection).
+# Fields as in GKO 4.11.x examples/apim/api_definition/v4/api-v4-with-oauth2-am-resource-ref.yml.
+# propagateAuthHeader stays true: the flow removes the bearer only on user requests (see flows.yaml).
+name: ${caller}
+description: OAuth2 plan for ${caller} (Gravitee AM client credentials)
+mode: STANDARD
+security:
+  type: OAUTH2
+  configuration:
+    oauthResource: ${amResourceName}
+    extractPayload: false
+    checkRequiredScopes: true
+    # false: the token needs at least one of the scopes, not all of them.
+    modeStrict: false
+    requiredScopes: ${scopes}
+    propagateAuthHeader: true
+characteristics: []
+comment_required: false
+status: PUBLISHED
+type: API
+tags: []
+flows: []

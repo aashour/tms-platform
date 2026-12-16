@@ -1,0 +1,41 @@
+# Calling applications (AD-14): one Gravitee AM client per caller, one OAuth2 plan per caller on each API it calls.
+# The plan accepts the caller's token only if it carries at least one of the listed scopes for that API.
+# Sources: services' own scope checks in tms-services/src (2026-11-16), gravitee-edge-rbac-policy.proposed.md.
+# Scope names are proposed (AD-14) until the identity team confirms them. A caller or API missing here gets no plan,
+# so its calls are refused at the gateway: add the entry when a service starts calling another one.
+#
+# clientId: the Gravitee AM client id (not a secret). A dollar-brace placeholder is filled from env/<env>.yaml.
+# apis: "all" means every API the generator emits, each with its all-operations scope tms-<api>:* (identity team, 2026-11-28).
+# am-scopes.mjs creates these scopes in Gravitee AM and gives each client its scopes as Default scopes.
+
+callers:
+  # tms-web BFF: user requests only, so tms-<api>:* only, never a single operation scope (edge proposal, Scopes).
+  - name: tms-web-bff
+    clientId: "${bffClientId}"
+    apis: all
+
+  # Edge RBAC check policy's own client: tms-org:rbac.check and nothing else.
+  - name: tms-edge
+    clientId: tms-edge
+    apis:
+      tms-org: [tms-org:rbac.check]
+
+  # Every TMS service: the OPA sidecar subscriber and org scope (Sera.Tms.Authorization).
+  # The client ids match RbacSubscriber__ClientId in each chart's values.yaml.
+  - { name: tms-audit, clientId: tms-audit, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  - { name: tms-collaboration, clientId: tms-collaboration, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  - { name: tms-file, clientId: tms-file, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  # tms-file:content.read: closure deliverable upload to Moamalat (tms-services slice 13, Moamalat.cs).
+  - { name: tms-integration, clientId: tms-integration, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read], tms-file: [tms-file:content.read] } }
+  - { name: tms-notification, clientId: tms-notification, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  - { name: tms-org, clientId: tms-org, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  - { name: tms-reporting, clientId: tms-reporting, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  - { name: tms-rules, clientId: tms-rules, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  - { name: tms-sla, clientId: tms-sla, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read] } }
+  # tms-file:metadata.read: attachment metadata for tasks (tms-services slice 11, TaskFiles.cs).
+  - { name: tms-task, clientId: tms-task, apis: { tms-org: [tms-org:rbac.read, tms-org:directory.read], tms-file: [tms-file:metadata.read] } }
+  - name: tms-workflow
+    clientId: tms-workflow
+    apis:
+      tms-org: [tms-org:rbac.read, tms-org:directory.read]
+      tms-sla: [tms-sla:calendar.read, tms-sla:escalation.read]

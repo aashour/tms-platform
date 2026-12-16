@@ -1,0 +1,29 @@
+# SAST + SCA + secret scan for one project folder (rules/pipelines.md: High/Critical blocks). Steps template.
+# Build and unit tests stay in each project's pipeline (language-specific). Scanner pins match the sub-projects.
+parameters:
+  - name: projectPath             # folder under the repo root, e.g. tms-services
+    type: string
+  - name: semgrepConfigs          # Semgrep rule packs for the project's language, e.g. [p/csharp, p/secrets]
+    type: object
+  - name: skipDirs                # folders with DEV ONLY values, relative to projectPath; at least one entry
+    type: object
+    default: [deploy/local]
+  - name: semgrepImage
+    type: string
+    default: semgrep/semgrep:1.99.0
+  - name: trivyImage
+    type: string
+    default: aquasec/trivy:0.58.1
+
+steps:
+  - script: >
+      docker run --rm -v "$(Build.SourcesDirectory)/${{ parameters.projectPath }}:/src:ro" -w /src ${{ parameters.semgrepImage }}
+      semgrep scan --config ${{ join(' --config ', parameters.semgrepConfigs) }} --metrics=off --error
+      --exclude ${{ join(' --exclude ', parameters.skipDirs) }}
+    displayName: SAST (Semgrep; any finding blocks)
+  - script: >
+      docker run --rm -v "$(Build.SourcesDirectory)/${{ parameters.projectPath }}:/src:ro" ${{ parameters.trivyImage }}
+      fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1
+      --skip-dirs /src/${{ join(' --skip-dirs /src/', parameters.skipDirs) }}
+      /src
+    displayName: SCA, secrets, IaC (Trivy; High/Critical blocks)

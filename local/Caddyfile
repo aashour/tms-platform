@@ -1,0 +1,55 @@
+{
+	admin off
+	auto_https off
+}
+(routes) {
+	handle_path /tms-task/v1/* {
+		reverse_proxy task:8080
+	}
+	handle_path /tms-sla/v1/* {
+		reverse_proxy sla:8080
+	}
+	handle_path /tms-org/v1/* {
+		reverse_proxy org:8080
+	}
+	handle_path /tms-collab/v1/* {
+		reverse_proxy collaboration:8080
+	}
+	handle_path /tms-workflow/v1/* {
+		reverse_proxy workflow:8080
+	}
+	handle_path /tms-rules/v1/* {
+		reverse_proxy rules:8080
+	}
+	handle_path /tms-notify/v1/* {
+		reverse_proxy notification:8080
+	}
+	handle_path /tms-integration/v1/* {
+		reverse_proxy integration:8080
+	}
+	handle_path /tms-file/v1/* {
+		reverse_proxy file:8080
+	}
+	handle_path /tms-reporting/v1/* {
+		reverse_proxy reporting:8080
+	}
+	handle_path /tms-audit/v1/* {
+		reverse_proxy audit:8080
+	}
+	handle /tms-collab/hubs/* {
+		reverse_proxy collaboration:8080
+	}
+	respond 404
+}
+:8081 {
+	respond /healthz 200
+}
+:8080 {
+	import routes
+}
+# https listener on the compose network only (not published): the services' RBAC subscriber requires https.
+# The cert is self-signed, made by the tools job; DEV ONLY.
+:8443 {
+	tls /tools/gateway.crt /tools/gateway.key
+	import routes
+}

@@ -1,0 +1,71 @@
+# Deploy one environment: each release gets the digest its image job recorded, never a tag and never a rebuild
+# (rules/pipelines.md). Approvals and checks live on the Azure DevOps environment tms-<env>: UAT business sign-off,
+# PROD CAB approval (setup in docs/notes/runbook.md).
+#
+# Migration job: a chart with EF Core migrations runs its bundle as a Helm pre-install/pre-upgrade hook Job
+# (tms-service-lib). helm upgrade waits for the hook; if the migration fails, the upgrade stops before new pods start and
+# --atomic rolls the release back, so the running version keeps serving. No separate pipeline step runs migrations.
+parameters:
+  - name: env                          # dev | uat | prod
+    type: string
+  - name: dependsOn
+    type: object
+  - name: kubernetesServiceConnection  # per environment; created by the platform team (needs approval)
+    type: string
+  - name: releases
+    # One entry per Helm release:
+    #   release: task-service
+    #   chart: tms-services/deploy/helm/tms-task      (relative to the repo root)
+    #   valueFiles: [tms-services/deploy/helm/env/dev.yaml, tms-services/deploy/helm/tms-task/values.yaml]
+    #   image: task-service                          (the imageName given to image-build-scan-push.yml)
+    #   digestValue: image.digest                    (the chart value that takes sha256:...)
+    type: object
+  - name: releaseBranch                # only this branch deploys
+    type: string
+    default: refs/heads/master
+  - name: helmVersion
+    type: string
+    default: 3.16.3
+  - name: timeout
+    type: string
+    default: 10m
+
+stages:
+  - stage: Deploy_${{ parameters.env }}
+    dependsOn: ${{ parameters.dependsOn }}
+    # Never a pull request or another branch. Create tms-<env> with its checks before the first run: Azure DevOps creates
+    # a missing environment without any approval.
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], '${{ parameters.releaseBranch }}'))
+    jobs:
+      - deployment: helm_${{ parameters.env }}
+        displayName: Helm upgrade (tms-${{ parameters.env }})
+        environment: tms-${{ parameters.env }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - ${{ each r in parameters.releases }}:
+                    - download: current
+                      artifact: digest-${{ r.image }}
+                - task: HelmInstaller@1
+                  inputs: { helmVersionToInstall: '${{ parameters.helmVersion }}' }
+                - task: Kubernetes@1
+                  displayName: Cluster login
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceEndpoint: ${{ parameters.kubernetesServiceConnection }}
+                    command: login
+                - ${{ each r in parameters.releases }}:
+                    - script: |
+                        set -euo pipefail
+                        ref="$(cat "$(Pipeline.Workspace)/digest-${{ r.image }}/${{ r.image }}.digest")"
+                        digest="${ref##*@}"
+                        case "$digest" in sha256:*) ;; *) echo "no digest for ${{ r.image }}: $ref"; exit 1;; esac
+                        helm dependency build "${{ r.chart }}"
+                        helm upgrade --install "${{ r.release }}" "${{ r.chart }}" \
+                          --namespace "tms-${{ parameters.env }}" \
+                          -f ${{ join(' -f ', r.valueFiles) }} \
+                          --set ${{ r.digestValue }}="$digest" \
+                          --atomic --wait --timeout ${{ parameters.timeout }}
+                      displayName: ${{ r.release }} to tms-${{ parameters.env }}

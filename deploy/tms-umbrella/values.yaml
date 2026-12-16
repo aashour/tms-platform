@@ -1,0 +1,34 @@
+# Which charts the release contains. Environment settings: values-<env>.yaml here plus
+# ../../../tms-services/deploy/helm/env/<env>.yaml (the shared `global` block, owned by tms-services).
+# Image digests are never stored here: the pipeline passes --set <chart>.image.digest=sha256:...
+tms-audit:
+  enabled: true
+tms-collaboration:
+  enabled: true
+tms-file:
+  enabled: true
+tms-integration:
+  enabled: true
+tms-notification:
+  enabled: true
+tms-org:
+  enabled: true
+tms-reporting:
+  enabled: true
+tms-rules:
+  enabled: true
+tms-sla:
+  enabled: true
+tms-task:
+  enabled: true
+tms-workflow:
+  enabled: true
+# Off until their own required values are passed (see each chart's values.yaml).
+strapi-cms:
+  enabled: false
+elsa-studio:
+  enabled: false
+# Release name `tms` renders Service `tms-tms-web`: set fullnameOverride so the baseline Ingress (web.service tms-web) matches.
+tms-web:
+  enabled: false
+  fullnameOverride: tms-web

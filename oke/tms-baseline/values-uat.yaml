@@ -1,0 +1,8 @@
+# uat (namespace tms-uat, OKE non-production). Quota: base replicas of every chart plus surge; proposed, see the brief.
+environment: uat
+quota:
+  requestsCpu: "4"
+  requestsMemory: 12Gi
+  limitsCpu: "40"
+  limitsMemory: 24Gi
+  pods: "40"

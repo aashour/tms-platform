@@ -1,0 +1,8 @@
+# prod (namespace tms-prod, OKE production and DR). Quota: every chart at its HPA maximum plus surge; proposed, see the brief.
+environment: prod
+quota:
+  requestsCpu: "8"
+  requestsMemory: 20Gi
+  limitsCpu: "64"
+  limitsMemory: 40Gi
+  pods: "60"

@@ -1,0 +1,42 @@
+# Build one image once, scan it, push it to Harbor by commit SHA, record the digest (rules/pipelines.md). Steps template.
+# The tag is the commit SHA and the Harbor project has immutable tags, so a tag is never overwritten. Deploy stages read
+# the digest artifact and promote that exact digest; nothing is rebuilt for UAT or PROD.
+parameters:
+  - name: imageName                    # repository in the Harbor project, e.g. task-service
+    type: string
+  - name: contextPath                  # docker build context, relative to the repo root
+    type: string
+  - name: dockerfile
+    type: string
+    default: Dockerfile                # relative to contextPath
+  - name: buildArgs                    # non-secret only, e.g. --build-arg SERVICE=Task
+    type: string
+    default: ''
+  - name: harborRegistry
+    type: string
+    default: harbor.sera.gov.sa
+  - name: harborProject
+    type: string
+    default: tms
+  - name: harborServiceConnection      # Docker registry service connection (robot tms-ci-push); created by the platform team
+    type: string
+  - name: trivyImage
+    type: string
+    default: aquasec/trivy:0.58.1
+
+steps:
+  - task: Docker@2
+    displayName: Harbor login
+    inputs: { command: login, containerRegistry: '${{ parameters.harborServiceConnection }}' }
+  - script: |
+      set -euo pipefail
+      image="${{ parameters.harborRegistry }}/${{ parameters.harborProject }}/${{ parameters.imageName }}:$(Build.SourceVersion)"
+      docker build ${{ parameters.buildArgs }} -f "${{ parameters.contextPath }}/${{ parameters.dockerfile }}" -t "$image" "${{ parameters.contextPath }}"
+      # Scan before anything is pushed: a High/Critical finding with a fix blocks the build.
+      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ${{ parameters.trivyImage }} image --exit-code 1 \
+        --severity HIGH,CRITICAL --ignore-unfixed "$image"
+      docker push "$image"
+      docker inspect --format='{{index .RepoDigests 0}}' "$image" | tee "$(Build.ArtifactStagingDirectory)/${{ parameters.imageName }}.digest"
+    displayName: Build once, scan, push by SHA, record digest (${{ parameters.imageName }})
+  - publish: $(Build.ArtifactStagingDirectory)/${{ parameters.imageName }}.digest
+    artifact: digest-${{ parameters.imageName }}

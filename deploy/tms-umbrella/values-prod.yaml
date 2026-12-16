@@ -1,0 +1,4 @@
+# prod: platform-owned, non-secret settings for namespace tms-prod. Secrets are OCI Vault entries (ExternalSecret).
+# The shared service settings are in ../../../tms-services/deploy/helm/env/prod.yaml; pass that file first.
+global:
+  environment: prod

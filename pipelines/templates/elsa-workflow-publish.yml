@@ -1,0 +1,52 @@
+# Publish Elsa workflow JSON from Git to the Elsa API (SDD 7.8). Uses the export/import tool in tms-elsa-studio
+# (tools/Workflows.cs), which publishes only definitions that differ from the server and refuses prod without a change
+# record. Approvals live on the Azure DevOps environment elsa-<env>.
+parameters:
+  - name: env                          # dev | uat | prod
+    type: string
+  - name: dependsOn
+    type: object
+    default: []
+  - name: elsaServerUrl                # the Elsa server API for this environment (internal URL)
+    type: string
+  - name: workflowsDir                 # relative to the repo root, e.g. tms-services/workflows
+    type: string
+  - name: elsaApiKeyVariable           # name of a secret pipeline variable (variable group linked to the vault); never a value
+    type: string
+  - name: changeRecordVariable         # name of the pipeline variable holding the change record id; required for prod
+    type: string
+    default: changeRecord
+  - name: releaseBranch
+    type: string
+    default: refs/heads/master
+
+stages:
+  - stage: Elsa_${{ parameters.env }}
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], '${{ parameters.releaseBranch }}'))
+    jobs:
+      - deployment: publish
+        displayName: Publish workflows (elsa-${{ parameters.env }})
+        environment: elsa-${{ parameters.env }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: UseDotNet@2
+                  inputs: { packageType: sdk, version: 10.0.x }
+                - script: |
+                    set -euo pipefail
+                    change="${CHANGE_RECORD:-}"
+                    # An undefined variable reaches the script as the literal text $(name): treat it as empty.
+                    case "$change" in '$('*) change="" ;; esac
+                    if [ "${{ parameters.env }}" = prod ] && [ -z "$change" ]; then
+                      echo "Refusing to publish to prod without a change record (variable ${{ parameters.changeRecordVariable }})."; exit 1
+                    fi
+                    args=(import -Server "${{ parameters.elsaServerUrl }}" -Dir "$(Build.SourcesDirectory)/${{ parameters.workflowsDir }}" -Environment "${{ parameters.env }}")
+                    if [ "${{ parameters.env }}" = prod ]; then args+=(-Confirm -ChangeRecord "$change"); fi
+                    dotnet run tms-elsa-studio/tools/Workflows.cs -- "${args[@]}"
+                  displayName: Import changed workflows
+                  env:
+                    ELSA_API_KEY: $(${{ parameters.elsaApiKeyVariable }})
+                    CHANGE_RECORD: $(${{ parameters.changeRecordVariable }})

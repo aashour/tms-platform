@@ -1,0 +1,75 @@
+# Gravitee GKO resources for one environment (rules/pipelines.md, rules/gravitee.md). Generates from
+# tms-services/docs/api, tests the generator, validates on the cluster without changing it, then applies behind the
+# Azure DevOps environment's approvals. The generated YAML is a pipeline artifact and is never committed.
+# Paths assume the monorepo root is checked out (checkout: self).
+parameters:
+  - name: env                          # dev | uat | prod (tms-platform/gravitee/env/<env>.yaml)
+    type: string
+  - name: dependsOn
+    type: object
+    default: []
+  - name: kubernetesServiceConnection  # the GKO cluster; created per environment by the platform team (needs approval)
+    type: string
+  - name: releaseBranch                # only this branch applies
+    type: string
+    default: refs/heads/master
+  - name: nodeVersion
+    type: string
+    default: 22.x
+
+stages:
+  - stage: Gravitee_${{ parameters.env }}
+    dependsOn: ${{ parameters.dependsOn }}
+    jobs:
+      - job: generate
+        displayName: Generate GKO resources (${{ parameters.env }})
+        steps:
+          - checkout: self
+          - task: NodeTool@0
+            inputs: { versionSpec: '${{ parameters.nodeVersion }}' }
+          - script: |
+              set -euo pipefail
+              cd tms-platform/gravitee
+              npm ci --ignore-scripts --no-audit --no-fund
+              node --test
+              node generate.mjs --env env/${{ parameters.env }}.yaml --api-dir ../../tms-services/docs/api \
+                --out "$(Build.ArtifactStagingDirectory)/gko-${{ parameters.env }}.yaml"
+            displayName: Test generator and generate
+          - publish: $(Build.ArtifactStagingDirectory)/gko-${{ parameters.env }}.yaml
+            artifact: gko-${{ parameters.env }}
+
+      - job: validate
+        displayName: Server dry run (no change)
+        dependsOn: generate
+        steps:
+          - checkout: none
+          - download: current
+            artifact: gko-${{ parameters.env }}
+          - task: Kubernetes@1
+            displayName: kubectl apply --dry-run=server
+            inputs:
+              connectionType: Kubernetes Service Connection
+              kubernetesServiceEndpoint: ${{ parameters.kubernetesServiceConnection }}
+              command: apply
+              arguments: --dry-run=server -f $(Pipeline.Workspace)/gko-${{ parameters.env }}/gko-${{ parameters.env }}.yaml
+
+      # Gated: the approvals and checks on the gravitee-<env> environment decide. Create it, with its checks, before the
+      # first run: Azure DevOps creates a missing environment without any approval.
+      - deployment: apply
+        displayName: Apply GKO resources (${{ parameters.env }})
+        dependsOn: validate
+        condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], '${{ parameters.releaseBranch }}'))
+        environment: gravitee-${{ parameters.env }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: gko-${{ parameters.env }}
+                - task: Kubernetes@1
+                  displayName: kubectl apply
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceEndpoint: ${{ parameters.kubernetesServiceConnection }}
+                    command: apply
+                    arguments: -f $(Pipeline.Workspace)/gko-${{ parameters.env }}/gko-${{ parameters.env }}.yaml

@@ -1,0 +1,38 @@
+# Alertmanager routes for TMS (SDD 11.4: alerting runs in Alertmanager, not Elastic). Mail goes through the SERA relay
+# (NR-04: mail.sera.gov.sa:587, STARTTLS, authenticated). The relay password is a file from a Secret (External Secrets,
+# OCI Vault); it is never in this file.
+# REPLACE: every address ending in .invalid is unknown to the platform docs.
+global:
+  smtp_smarthost: mail.sera.gov.sa:587
+  smtp_require_tls: true
+  smtp_from: tms-alerts@REPLACE.invalid
+  smtp_auth_username: REPLACE.invalid
+  smtp_auth_password_file: /etc/alertmanager/secrets/smtp-password
+  resolve_timeout: 5m
+
+route:
+  receiver: tms-services
+  group_by: [alertname, service_name, namespace]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['team="tms-platform"', 'severity="critical"']
+      receiver: tms-platform
+      repeat_interval: 1h
+    - matchers: ['team="tms-platform"']
+      receiver: tms-platform
+    # The tms-services rules carry no team label yet (platform-requests.md); they fall through to the default.
+    - matchers: ['severity="critical"']
+      receiver: tms-services
+      repeat_interval: 1h
+
+receivers:
+  - name: tms-services
+    email_configs:
+      - to: tms-services-oncall@REPLACE.invalid
+        send_resolved: true
+  - name: tms-platform
+    email_configs:
+      - to: tms-platform-oncall@REPLACE.invalid
+        send_resolved: true

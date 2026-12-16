@@ -1,0 +1,38 @@
+{{- $w := .Values.web }}
+{{- if and $w.host $w.ingressClassName $w.certificateOcid }}
+# tms-web is the only TMS workload served directly by an ingress; every API call goes through Gravitee (SDD 11).
+# Its own private OCI native ingress class ends TLS on the OCI load balancer with an OCI Certificates certificate, so no
+# TMS namespace holds the wildcard key (owner decision M3, decisions.md). Not rendered while host, class or certificate
+# is empty (fails closed).
+# UNVERIFIED: the annotation keys come from oracle/oci-native-ingress-controller GettingStarted.md (main, read
+# 2026-11-22), not from the installed controller. A person confirms them (oke/README.md) before the first install.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tms-web
+  labels:
+    app.kubernetes.io/part-of: tms
+  annotations:
+    oci-native-ingress.oraclecloud.com/certificate-ocid: {{ $w.certificateOcid | quote }}
+    # One HTTPS listener on 443 and no HTTP listener: with a certificate annotation every host counts as TLS (review L7).
+    oci-native-ingress.oraclecloud.com/https-listener-port: "443"
+    # TLS ends on the LB; the pod gets HTTP on the Service port.
+    oci-native-ingress.oraclecloud.com/backend-tls-enabled: "false"
+    # 300 s matches Gravitee and the BFF for file streaming (NR-07). Needs controller 1.4.6 or later.
+    oci-native-ingress.oraclecloud.com/listener-connection-idle-timeout: "300"
+    oci-native-ingress.oraclecloud.com/healthcheck-protocol: HTTP
+    oci-native-ingress.oraclecloud.com/healthcheck-path: {{ required "web.healthPath is required" $w.healthPath | quote }}
+    oci-native-ingress.oraclecloud.com/healthcheck-return-code: "200"
+spec:
+  ingressClassName: {{ $w.ingressClassName }}
+  rules:
+    - host: {{ $w.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ required "web.service is required" $w.service }}
+                port: { number: {{ required "web.port is required" $w.port }} }
+{{- end }}

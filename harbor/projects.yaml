@@ -1,0 +1,83 @@
+# Harbor projects and robot accounts for TMS on harbor.sera.gov.sa. Desired state, applied by the Harbor admin
+# (harbor/README.md). Field names follow the Harbor API v2.0 request bodies (ProjectReq, ImmutableRule, RobotCreate);
+# check them against the installed Harbor version before use. No credentials here: Harbor issues the robot secrets,
+# and the admin stores them in OCI Vault (names below). Nothing in this file is a secret.
+
+projects:
+  # TMS images, one repository per deployable: task-service ... workflow-service, tms-web, tms-cms, tms-elsa-studio.
+  - project_name: tms
+    metadata:
+      public: "false"
+      auto_scan: "true"            # scan on push as well as in the pipeline
+      prevent_vul: "true"          # refuse pulls of images with findings at or above severity
+      severity: high
+      reuse_sys_cve_allowlist: "true"
+    # Tags are commit SHAs and never overwritten; deployments pull by digest.
+    immutable_tag_rules:
+      - action: immutable
+        template: immutable_template
+        tag_selectors:
+          - { kind: doublestar, decoration: matches, pattern: "**" }
+        scope_selectors:
+          repository:
+            - { kind: doublestar, decoration: repoMatches, pattern: "**" }
+    # Retention is not set here: promoted digests must stay pullable for rollback and DR. Agree a rule before adding one.
+
+  # Existing Docker Hub proxy cache (the OPA sidecar image is pulled from harbor.sera.gov.sa/dockerhub/...). Owned by the
+  # Harbor admin; listed so TMS does not create a second one.
+  - project_name: dockerhub
+    existing: true
+
+robots:
+  # Pipelines: push and pull TMS images. Azure DevOps Docker registry service connection "harbor-tms".
+  - name: tms-ci-push
+    description: Azure DevOps pipelines, push TMS images by commit SHA
+    level: project
+    duration: -1                   # rotation is manual (docs/notes/runbook.md); set days if SERA policy requires expiry
+    permissions:
+      - kind: project
+        namespace: tms
+        access:
+          - { resource: repository, action: push }
+          - { resource: repository, action: pull }
+    vault_entry: tms-harbor-ci-push
+
+  # Clusters: pull only, one robot per environment so one namespace's credential can be revoked alone. System level,
+  # because a project-level robot covers one project and these need tms and the dockerhub proxy.
+  # OCI Vault entry <env>-tms-harbor-pull holds the docker config JSON (oke/tms-baseline harborPull.vaultKey).
+  - name: tms-pull-dev
+    description: OKE non-production, namespace tms-dev, pull only
+    level: system
+    duration: -1
+    permissions:
+      - kind: project
+        namespace: tms
+        access: [{ resource: repository, action: pull }]
+      - kind: project
+        namespace: dockerhub
+        access: [{ resource: repository, action: pull }]
+    vault_entry: dev-tms-harbor-pull
+  - name: tms-pull-uat
+    description: OKE non-production, namespace tms-uat, pull only
+    level: system
+    duration: -1
+    permissions:
+      - kind: project
+        namespace: tms
+        access: [{ resource: repository, action: pull }]
+      - kind: project
+        namespace: dockerhub
+        access: [{ resource: repository, action: pull }]
+    vault_entry: uat-tms-harbor-pull
+  - name: tms-pull-prod
+    description: OKE production and DR, namespace tms-prod, pull only
+    level: system
+    duration: -1
+    permissions:
+      - kind: project
+        namespace: tms
+        access: [{ resource: repository, action: pull }]
+      - kind: project
+        namespace: dockerhub
+        access: [{ resource: repository, action: pull }]
+    vault_entry: prod-tms-harbor-pull

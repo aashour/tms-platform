@@ -1,0 +1,12 @@
+{
+  "name": "tms-gravitee-generator",
+  "private": true,
+  "type": "module",
+  "description": "Generates GKO resources from tms-services/docs/api. Output is a pipeline artifact, never committed.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "js-yaml": "4.1.0"
+  }
+}

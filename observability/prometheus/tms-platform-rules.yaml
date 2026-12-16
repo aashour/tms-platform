@@ -1,0 +1,80 @@
+# Platform alerts for TMS (SDD 11.4, rules/observability.md). Together with tms-services/deploy/observability/
+# prometheus-rules.yaml they cover every required alert:
+#   outbox age > 2 min        -> TmsOutboxLag (tms-services)
+#   dead-letter queue > 0     -> TmsErrorQueue (tms-services; MassTransit _error queues)
+#   SLA alarm lag             -> TmsSlaAlarmLag (tms-services)
+#   Muamalat sync failures    -> TmsMuamalatSyncFailing (here)
+#   faulted Elsa instances    -> TmsElsaFaultedInstances (here)
+#   audit chain verification  -> TmsAuditChainBroken, TmsAuditVerifyNotRun (here)
+#   certificate expiry        -> TmsCertificateExpiry, TmsCertificateExpiryCritical (here)
+# The *_total counters come from the collector's count connector (observability/otel/collector.yaml).
+# Every alert has severity, team and a runbook link. Labels carry no PII: service, queue and host names only.
+# Thresholds are first proposals; tune them after a week in UAT.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tms-platform
+  labels:
+    app.kubernetes.io/part-of: tms
+spec:
+  groups:
+    - name: tms-platform
+      rules:
+        - alert: TmsMuamalatSyncFailing
+          # integration-service retries every 30 s; alert when rounds keep failing, not on one blip.
+          expr: sum(increase(tms_moamalat_sync_failed_total[15m])) > 3
+          for: 15m
+          labels: { severity: warning, team: tms-services }
+          annotations:
+            summary: "Muamalat poll or push failed {{ $value | humanize }} times in 15 minutes"
+            runbook: tms-platform/docs/notes/runbook.md#muamalat-sync-failing
+
+        - alert: TmsElsaFaultedInstances
+          # Needs the gauge from workflow-service (platform-requests.md); never fires until it exists.
+          expr: max(tms_workflow_faulted_instances) > 0
+          for: 5m
+          labels: { severity: warning, team: tms-services }
+          annotations:
+            summary: "{{ $value | humanize }} Elsa workflow instances are faulted"
+            runbook: tms-platform/docs/notes/runbook.md#elsa-faulted-instances
+
+        - alert: TmsAuditChainBroken
+          # SDD 9.1: any break in the hash chain is a possible tampering incident.
+          expr: sum(increase(tms_audit_chain_broken_total[1h])) > 0
+          labels: { severity: critical, team: tms-services }
+          annotations:
+            summary: "The audit hash chain verification found a break"
+            runbook: tms-platform/docs/notes/runbook.md#audit-chain-broken
+
+        - alert: TmsAuditVerifyNotRun
+          expr: sum(increase(tms_audit_verify_failed_total[2h])) > 0
+          labels: { severity: warning, team: tms-services }
+          annotations:
+            summary: "The daily audit verify and anchor job failed"
+            runbook: tms-platform/docs/notes/runbook.md#audit-chain-broken
+
+        - alert: TmsCertificateExpiry
+          # From the blackbox exporter probing the TMS hostnames (jobs named tms-*); see observability/README.md.
+          expr: min by (instance) (probe_ssl_earliest_cert_expiry{job=~"tms-.*"}) - time() < 21 * 86400
+          for: 1h
+          labels: { severity: warning, team: tms-platform }
+          annotations:
+            summary: "{{ $labels.instance }}: certificate expires in {{ $value | humanizeDuration }}"
+            runbook: tms-platform/docs/notes/runbook.md#certificate-renewal
+
+        - alert: TmsCertificateExpiryCritical
+          expr: min by (instance) (probe_ssl_earliest_cert_expiry{job=~"tms-.*"}) - time() < 7 * 86400
+          for: 1h
+          labels: { severity: critical, team: tms-platform }
+          annotations:
+            summary: "{{ $labels.instance }}: certificate expires in {{ $value | humanizeDuration }}"
+            runbook: tms-platform/docs/notes/runbook.md#certificate-renewal
+
+        - alert: TmsCollectorDown
+          # Without the collector every other TMS alert is blind.
+          expr: absent(up{job=~".*otel-collector.*"} == 1)
+          for: 10m
+          labels: { severity: critical, team: tms-platform }
+          annotations:
+            summary: "Prometheus cannot scrape the TMS OpenTelemetry Collector"
+            runbook: tms-platform/docs/notes/runbook.md#incident-basics
